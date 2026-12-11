@@ -1,5 +1,6 @@
 #include "dispatch_common.h"
 #include <elf.h>
+#include <limits.h>
 
 #ifndef HAVE_BOX64_STATIC
 #define HAVE_BOX64_STATIC 1
@@ -13,7 +14,7 @@
 #define QEMU_X86_64_PATH "/usr/bin/qemu-x86_64"
 #endif
 
-#define MAX_BOX64_NESTING 12
+#define MAX_BOX64_NESTING 32
 
 #if HAVE_BOX64_STATIC
 EMBED_FILE(box64_bin, BOX64_STATIC_PATH);
@@ -64,13 +65,33 @@ static int elf_is_glibc_x86_64(const char *path) {
 }
 
 static int prefer_qemu_in_container(const char *path) {
-    return strcmp(path, "/bin/sh") == 0 ||
-           strcmp(path, "/usr/bin/sh") == 0 ||
-           strcmp(path, "/bin/dash") == 0 ||
-           strcmp(path, "/usr/bin/dash") == 0 ||
-           strcmp(path, "/usr/bin/lscpu") == 0 ||
-           strcmp(path, "/bin/lscpu") == 0 ||
-           strcmp(path, "/usr/bin/perl") == 0;
+    char resolved[PATH_MAX];
+    const char *p = realpath(path, resolved) ? resolved : path;
+    return strcmp(p, "/bin/sh") == 0 ||
+           strcmp(p, "/usr/bin/sh") == 0 ||
+           strcmp(p, "/bin/dash") == 0 ||
+           strcmp(p, "/usr/bin/dash") == 0 ||
+           strcmp(p, "/usr/bin/lscpu") == 0 ||
+           strcmp(p, "/bin/lscpu") == 0 ||
+           strcmp(p, "/usr/bin/perl") == 0 ||
+           strncmp(p, "/usr/bin/perl5.", 15) == 0;
+}
+
+/* Package managers spawn many short-lived OS plumbing helpers (gpgv, debconf, dpkg, triggers);
+   run the entire package-manager subtree under QEMU for 100% distro compatibility without
+   affecting parent shells or subsequent game/app workloads. */
+static int is_pkg_manager_in_container(const char *path) {
+    char resolved[PATH_MAX];
+    const char *p = realpath(path, resolved) ? resolved : path;
+    return strcmp(p, "/usr/bin/apt") == 0 ||
+           strcmp(p, "/usr/bin/apt-get") == 0 ||
+           strcmp(p, "/usr/bin/apt-cache") == 0 ||
+           strcmp(p, "/usr/bin/dpkg") == 0 ||
+           strncmp(p, "/usr/bin/dpkg-", 14) == 0 ||
+           strcmp(p, "/usr/bin/dnf") == 0 ||
+           strcmp(p, "/usr/bin/yum") == 0 ||
+           strcmp(p, "/usr/bin/rpm") == 0 ||
+           strcmp(p, "/usr/bin/pacman") == 0;
 }
 
 static int run_embedded_box64(int argc, char **argv, char **envp, int next_depth) {
@@ -168,6 +189,10 @@ int main(int argc, char **argv, char **envp) {
         return run_host_box64(host_box64, argc, argv, envp);
     }
 #if HAVE_BOX64_STATIC
+    if (is_pkg_manager_in_container(argv[1])) {
+        char **qenv = set_env_var(envp, "ACD_MODE", "qemu");
+        return run_embedded_qemu(argc, argv, qenv);
+    }
     if (prefer_qemu_in_container(argv[1])) {
         return run_embedded_qemu(argc, argv, envp);
     }

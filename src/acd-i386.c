@@ -1,5 +1,6 @@
 #include "dispatch_common.h"
 #include <elf.h>
+#include <limits.h>
 #include <sys/statvfs.h>
 
 #ifndef HAVE_BOX32_RT
@@ -15,7 +16,7 @@
 #endif
 
 #define RT_DIR "/tmp/.acd-box64-rt-v1"
-#define MAX_BOX32_NESTING 12
+#define MAX_BOX32_NESTING 32
 
 EMBED_FILE(qemu_bin, QEMU_I386_PATH);
 
@@ -94,12 +95,14 @@ static int elf_is_glibc_i386(const char *path) {
 }
 
 static int is_system_coreutil_path(const char *path) {
-    return strncmp(path, "/bin/", 5) == 0 ||
-           strncmp(path, "/sbin/", 6) == 0 ||
-           strncmp(path, "/usr/bin/", 9) == 0 ||
-           strncmp(path, "/usr/sbin/", 10) == 0 ||
-           strncmp(path, "/lib/", 5) == 0 ||
-           strncmp(path, "/usr/lib/", 9) == 0;
+    char resolved[PATH_MAX];
+    const char *p = realpath(path, resolved) ? resolved : path;
+    return strncmp(p, "/bin/", 5) == 0 ||
+           strncmp(p, "/sbin/", 6) == 0 ||
+           strncmp(p, "/usr/bin/", 9) == 0 ||
+           strncmp(p, "/usr/sbin/", 10) == 0 ||
+           strncmp(p, "/lib/", 5) == 0 ||
+           strncmp(p, "/usr/lib/", 9) == 0;
 }
 
 static int extract_file_atomic(const char *dir, const char *name,

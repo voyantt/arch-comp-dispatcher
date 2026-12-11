@@ -222,7 +222,7 @@ static char **build_box64_env(char **envp, const char *arg0_override, int defaul
     int has_nobanner = (find_env_val(envp, "BOX64_NOBANNER") != NULL);
     int has_log = (find_env_val(envp, "BOX64_LOG") != NULL);
     int need_nobanner = default_nobanner && !has_nobanner;
-    int need_log0 = default_nobanner && !has_log && !has_nobanner;
+    int need_log0 = default_nobanner && !has_log;
 
     size_t count = 0;
     if (envp) while (envp[count]) count++;
