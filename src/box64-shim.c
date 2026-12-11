@@ -5,7 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#define RT_DIR "/tmp/.acd-box64-rt-v1"
+#define RT_DIR "/tmp/.acd-box64-rt-v01"
 
 int main(int argc, char **argv, char **envp) {
     char **nargv = calloc((size_t)argc + 6, sizeof(char *));

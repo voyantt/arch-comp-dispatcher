@@ -12,10 +12,21 @@ When Wings pulls and starts an unmodified `linux/amd64` Egg/Yolk:
    - Container OS plumbing (`/bin/*`, `/usr/bin/*`, `apt-get`, `dpkg`, etc.) and Alpine (`musl`) install containers run under embedded `qemu-x86_64` with zero `dlerror` or glibc version conflicts across Debian 12/13, Ubuntu 22.04/24.04+, Fedora, and Arch.
    - `BOX64_NOBANNER=1` is enabled inside containers so `$(...)` output captures aren't polluted by `[BOX64]` banners.
 2. **SteamCMD (`linux32/steamcmd`):**
-   - Because SteamCMD lives under `/home/container/...` (outside `/usr/bin`), `acd-i386` automatically stages `/tmp/.acd-box64-rt-v1/` (`0755`, compatible with Pelican's non-root `container` user) and runs it under **Box32 DynaRec** (with automatic fallback to `qemu-i386` if `/tmp` is read-only or `noexec`).
+   - Because SteamCMD lives under `/home/container/...` or `/mnt/server/...` (outside `/usr/bin`), `acd-i386` automatically stages `/tmp/.acd-box64-rt-v01/` (`0755`, direct-exec `0x34800000` layout preserving 32-bit `brk()`) and runs it under **Box32 DynaRec** (with automatic fallback to `qemu-i386` if `/tmp` is read-only or `noexec`).
 3. **Game server binaries & runtimes:**
-   - **64-bit `x86_64` game servers & JVMs** (Palworld, Enshrouded, Valheim, Vintage Story, Terraria, Factorio, OpenJDK/Minecraft, etc.) automatically run on the **shared full-symbol Box64+Box32 mini-runtime** (`/tmp/.acd-box64-rt-v1/box64`) at ~100% of native `yolks:box64` speed — including full glibc symbols like `__xmknod` required by OpenJDK `libnio.so`.
+   - **64-bit `x86_64` game servers & JVMs** (Palworld, Enshrouded, Valheim, Vintage Story, Terraria, Factorio, OpenJDK/Minecraft, etc.) automatically run on the **shared full-symbol Box64+Box32 mini-runtime** (`/tmp/.acd-box64-rt-v01/box64`) at ~100% of native `yolks:box64` speed — including full glibc symbols like `__xmknod` required by OpenJDK `libnio.so`.
    - **32-bit `i386` game servers** (Source/GoldSrc `srcds_linux`, older dedicated servers) share the same **Box32 DynaRec** runtime automatically.
+
+---
+
+## Pelican Tips for `amd64`-Only Yolks & SteamCMD Eggs
+
+1. **Pulling `amd64`-only Yolks (`no matching manifest for linux/arm64`):**
+   Pelican Wings passes `platform: linux/arm64` when pulling Docker tags. If a Yolk only publishes an `amd64` manifest inside an OCI index (such as `ghcr.io/parkervcp/steamcmd:sniper`):
+   - **Option A (No SSH):** Replace the tag in **Startup → Docker Image** with its direct `linux/amd64` manifest digest (find it with `docker manifest inspect <image:tag>`), e.g. `ghcr.io/parkervcp/steamcmd@sha256:...`.
+   - **Option B (Local pre-pull):** Run `docker pull --platform linux/amd64 <image:tag>` on the host and prefix the Docker Image in Pelican with **`~`** (e.g. `~ghcr.io/parkervcp/steamcmd:sniper`) so Wings uses the local image without calling `ImagePull`.
+2. **SteamCMD inside native `arm64` installer containers (`Couldn't find steamcmd at .../linuxarm64/steamcmd`):**
+   Valve's updated `steamcmd.sh` checks `uname -m` and defaults to `linuxarm64` when run inside a native `arm64` install container (such as `ghcr.io/parkervcp/installers:debian`). Set **`STEAM_PLATFORM=linux32`** in the Egg/Server environment variables (or use an `amd64` installer image) so `steamcmd.sh` launches `linux32/steamcmd` transparently under Box32.
 
 ---
 

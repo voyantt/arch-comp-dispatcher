@@ -22,7 +22,7 @@ Registering stock `box64` directly in Linux `binfmt_misc` breaks Docker `linux/a
 x86_64 ELF ──► acd-x86_64 (:FP)
                   ├── Host bare-metal ────────────────────► /usr/local/bin/box64 (dynamic Box64 + Box32)
                   └── Docker / Podman container
-                        ├── glibc app / runtime / JVM     ► shared Box64+Box32 mini-runtime (/tmp/.acd-box64-rt-v1)
+                        ├── glibc app / runtime / JVM     ► shared Box64+Box32 mini-runtime (/tmp/.acd-box64-rt-v01)
                         │                                   (or embedded box64-static in --preset in-memory)
                         └── OS plumbing / musl / static   ► embedded qemu-x86_64 (pure in-memory memfd)
                             (or read-only / noexec /tmp)
@@ -30,7 +30,7 @@ x86_64 ELF ──► acd-x86_64 (:FP)
 i386 ELF   ──► acd-i386 (:FP)
                   ├── Host bare-metal ────────────────────► /usr/local/bin/box64 (dynamic Box32)
                   └── Docker / Podman container
-                        ├── 32-bit glibc app / game       ► shared Box64+Box32 mini-runtime (/tmp/.acd-box64-rt-v1)
+                        ├── 32-bit glibc app / game       ► shared Box64+Box32 mini-runtime (/tmp/.acd-box64-rt-v01)
                         └── OS coreutils / musl / static  ► embedded qemu-i386 (pure in-memory memfd)
                             (or read-only / noexec /tmp)
 ```

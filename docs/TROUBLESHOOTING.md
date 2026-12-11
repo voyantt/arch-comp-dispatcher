@@ -61,7 +61,7 @@ sudo ./install.sh --preset full -y
 ```
 
 ### 5. Container `/tmp` is `noexec` or read-only
-- Both `acd-x86_64` and `acd-i386` check `statvfs("/tmp")` for `ST_RDONLY | ST_NOEXEC` before staging `/tmp/.acd-box64-rt-v1`. When `/tmp` is read-only or `noexec`, they automatically fall back without writing anything to `/tmp` (using `box64-static` if built with `--preset in-memory`, or pure in-memory `qemu-x86_64` / `qemu-i386`).
+- Both `acd-x86_64` and `acd-i386` check `statvfs("/tmp")` for `ST_RDONLY | ST_NOEXEC` before staging `/tmp/.acd-box64-rt-v01`. When `/tmp` is read-only or `noexec`, they automatically fall back without writing anything to `/tmp` (using `box64-static` if built with `--preset in-memory`, or pure in-memory `qemu-x86_64` / `qemu-i386`).
 
 ### 6. Customizing or disabling ACD's automatic OpenJDK / Java fixes
 ACD automatically injects `-XX:-TieredCompilation` (preventing HotSpot C1 entry-patching torn-read crashes while keeping C2 JIT fast) and safe Box64 DynaRec env defaults (`BOX64_DYNAREC_INTERP_SIGNAL=1`, `BOX64_DYNACACHE=0`, `BOX64_DYNAREC_STRONGMEM=2`, `BOX64_AVX=0`, etc.) when launching `java`. If you use a non-HotSpot JVM or want to manage flags yourself, set `ACD_NO_JVM_FIX=1` (or pass your own `-XX:+TieredCompilation` / `BOX64_*` values, which ACD respects). For production Java servers, native `arm64` OpenJDK images remain fastest.

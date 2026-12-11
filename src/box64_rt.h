@@ -8,11 +8,11 @@
 #define BOX64_RT_HOST_DIR "/usr/local/lib/box64-rt"
 #endif
 
-#define RT_DIR "/tmp/.acd-box64-rt-v1"
+#define RT_DIR "/tmp/.acd-box64-rt-v01"
 
-EMBED_FILE(rt_box64_shim, BOX64_RT_HOST_DIR "/box64");
+EMBED_FILE(rt_box64_main, BOX64_RT_HOST_DIR "/box64");
 EMBED_FILE(rt_box64_bin,  BOX64_RT_HOST_DIR "/box64.bin");
-EMBED_FILE(rt_ldso,       BOX64_RT_HOST_DIR "/ld-linux-aarch64.so.1");
+EMBED_FILE(rt_ldso,       BOX64_RT_HOST_DIR "/ld1");
 EMBED_FILE(rt_libc,       BOX64_RT_HOST_DIR "/libc.so.6");
 EMBED_FILE(rt_libm,       BOX64_RT_HOST_DIR "/libm.so.6");
 EMBED_FILE(rt_libresolv,  BOX64_RT_HOST_DIR "/libresolv.so.2");
@@ -26,20 +26,21 @@ struct rt_entry {
     const char *name;
     const unsigned char *start;
     const unsigned char *end;
+    int skip_if_empty;
 };
 
 static const struct rt_entry rt_files[] = {
-    { "box64",                 rt_box64_shim_start, rt_box64_shim_end },
-    { "box64.bin",             rt_box64_bin_start,  rt_box64_bin_end  },
-    { "ld-linux-aarch64.so.1", rt_ldso_start,       rt_ldso_end       },
-    { "libc.so.6",             rt_libc_start,       rt_libc_end       },
-    { "libm.so.6",             rt_libm_start,       rt_libm_end       },
-    { "libresolv.so.2",        rt_libresolv_start,  rt_libresolv_end  },
-    { "libgcc_s.so.1",         rt_libgcc_s_start,   rt_libgcc_s_end   },
-    { "libpthread.so.0",       rt_libpthread_start, rt_libpthread_end },
-    { "libdl.so.2",            rt_libdl_start,      rt_libdl_end      },
-    { "librt.so.1",            rt_librt_start,      rt_librt_end      },
-    { "libutil.so.1",          rt_libutil_start,    rt_libutil_end    },
+    { "box64",           rt_box64_main_start, rt_box64_main_end, 0 },
+    { "box64.bin",       rt_box64_bin_start,  rt_box64_bin_end,  1 },
+    { "ld1",             rt_ldso_start,       rt_ldso_end,       0 },
+    { "libc.so.6",       rt_libc_start,       rt_libc_end,       0 },
+    { "libm.so.6",       rt_libm_start,       rt_libm_end,       0 },
+    { "libresolv.so.2",  rt_libresolv_start,  rt_libresolv_end,  0 },
+    { "libgcc_s.so.1",   rt_libgcc_s_start,   rt_libgcc_s_end,   0 },
+    { "libpthread.so.0", rt_libpthread_start, rt_libpthread_end, 0 },
+    { "libdl.so.2",      rt_libdl_start,      rt_libdl_end,      0 },
+    { "librt.so.1",      rt_librt_start,      rt_librt_end,      0 },
+    { "libutil.so.1",    rt_libutil_start,    rt_libutil_end,    0 },
 };
 
 static int extract_file_atomic(const char *dir, const char *name,
@@ -77,6 +78,8 @@ static void cleanup_tmp_rt_dir(const char *dir) {
         snprintf(path, sizeof(path), "%s/%s", dir, rt_files[i].name);
         unlink(path);
     }
+    snprintf(path, sizeof(path), "%s/ld-linux-aarch64.so.1", dir);
+    unlink(path);
     snprintf(path, sizeof(path), "%s/.ready", dir);
     unlink(path);
     rmdir(dir);
@@ -106,11 +109,19 @@ static int ensure_box64_rt(void) {
 
     size_t nfiles = sizeof(rt_files) / sizeof(rt_files[0]);
     for (size_t i = 0; i < nfiles; i++) {
+        if (rt_files[i].skip_if_empty && rt_files[i].end <= rt_files[i].start) continue;
         if (extract_file_atomic(tmpdir, rt_files[i].name,
                                 rt_files[i].start, rt_files[i].end, 0755) != 0) {
             cleanup_tmp_rt_dir(tmpdir);
             return -1;
         }
+    }
+
+    char ldlink[256];
+    snprintf(ldlink, sizeof(ldlink), "%s/ld-linux-aarch64.so.1", tmpdir);
+    if (symlink("ld1", ldlink) != 0 && errno != EEXIST) {
+        cleanup_tmp_rt_dir(tmpdir);
+        return -1;
     }
 
     static const unsigned char ready_byte = '1';
