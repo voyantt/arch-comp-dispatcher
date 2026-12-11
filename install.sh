@@ -329,7 +329,7 @@ if [[ "$INSTALL_DEPS" -eq 1 ]]; then
         else
             PKGS+=(qemu-user)
         fi
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${PKGS[@]}"
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${PKGS[@]}"
     else
         warn "--install-deps only supports apt-get; please ensure gcc, binutils, file, qemu-user(-static), cmake, and git are installed."
     fi
@@ -355,10 +355,13 @@ if [[ "$BUILD_I386" -eq 1 ]]; then
     ok "Found static QEMU i386: $QEMU_I386"
 fi
 
+# Ensure helper scripts are executable even if cloned/uploaded from Windows
+chmod +x "$SCRIPT_DIR/install.sh" "$SCRIPT_DIR/uninstall.sh" "$SCRIPT_DIR/scripts/"*.sh 2>/dev/null || true
+
 # Step 2: Optional host Box64 build
 if [[ "$BUILD_HOST_BOX64" -eq 1 ]]; then
     info "Building host dynamic Box64 + Box32..."
-    "$SCRIPT_DIR/scripts/build-box64-static.sh" --host --ref "$BOX64_REF"
+    bash "$SCRIPT_DIR/scripts/build-box64-static.sh" --host --ref "$BOX64_REF"
 fi
 
 HOST_BOX64="$(detect_host_box64 || echo "/usr/local/bin/box64")"
@@ -378,14 +381,14 @@ if [[ "$HAVE_BOX64_STATIC" -eq 1 ]]; then
         ok "Reusing existing /usr/local/lib/box64-static"
     else
         info "Building patched static Box64 for container use (takes ~2-4 minutes)..."
-        "$SCRIPT_DIR/scripts/build-box64-static.sh" --static --ref "$BOX64_REF" --output /usr/local/lib/box64-static
+        bash "$SCRIPT_DIR/scripts/build-box64-static.sh" --static --ref "$BOX64_REF" --output /usr/local/lib/box64-static
     fi
 fi
 
 # Step 4: Prepare Box32 mini-runtime if needed
 if [[ "$HAVE_BOX32_RT" -eq 1 ]]; then
     info "Preparing Box64+Box32 mini-runtime in /usr/local/lib/box64-rt..."
-    "$SCRIPT_DIR/scripts/prepare-box64-rt.sh" "$HOST_BOX64" /usr/local/lib/box64-rt
+    bash "$SCRIPT_DIR/scripts/prepare-box64-rt.sh" "$HOST_BOX64" /usr/local/lib/box64-rt
 fi
 
 # Step 5: Remove or mask conflicting binfmt_misc configs
@@ -452,7 +455,7 @@ ok "arch-comp-dispatcher (ACD) installation complete!"
 if [[ "$RUN_VERIFY" -eq 1 ]]; then
     echo ""
     info "Running verification suite..."
-    "$SCRIPT_DIR/scripts/verify.sh"
+    bash "$SCRIPT_DIR/scripts/verify.sh"
 fi
 
 echo ""

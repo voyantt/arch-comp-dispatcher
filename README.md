@@ -57,8 +57,7 @@ Measured with 7-Zip `26.06` (`7zz b`):
 ```bash
 git clone https://github.com/voyantt/arch-comp-dispatcher.git
 cd arch-comp-dispatcher
-chmod +x ./install.sh
-sudo ./install.sh
+sudo bash ./install.sh
 ```
 
 The interactive wizard inspects your ARM64 system and lets you pick a preset or mix-and-match every option:

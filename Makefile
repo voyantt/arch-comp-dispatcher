@@ -50,7 +50,7 @@ build:
 	mkdir -p build
 
 rt: src/box64-shim.c
-	./scripts/prepare-box64-rt.sh "$(HOST_BOX64)" "$(BOX64_RT_DIR)"
+	bash ./scripts/prepare-box64-rt.sh "$(HOST_BOX64)" "$(BOX64_RT_DIR)"
 
 build/acd-x86_64: src/acd-x86_64.c src/dispatch_common.h | build
 	$(CC) $(X64_CFLAGS) -o $@ src/acd-x86_64.c
