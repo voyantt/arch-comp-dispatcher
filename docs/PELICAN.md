@@ -38,6 +38,8 @@ ACD includes full-symbol `box64-rt` support (fixing OpenJDK `libnio.so` `__xmkno
 
 Even though `amd64` Java containers work out of the box, **prefer native `arm64` Java Yolks (such as `ghcr.io/pelican-eggs/yolks:java_25`) for production Minecraft/Java servers** whenever available: Java bytecode is architecture-independent, so native `arm64` OpenJDK runs at 100% native speed without double-JIT overhead.
 
+> **PaperMC / Spark profiler note:** If you do run an `amd64` PaperMC container under Box64, set `spark.enabled: false` in `config/paper-global.yml`. Spark's bundled `libasyncProfiler.so` fires 100 Hz `SIGVTALRM` signals that intentionally trigger nested `SIGSEGV` faults while walking native stacks, which hits a Box64 `v0.4.5` signal-unwinding bug (`CheckExec` 100% CPU loop). With Spark disabled, `amd64` Paper runs stably under heavy chunk generation and gameplay.
+
 ## When to Still Use Native `ghcr.io/pelican-eggs/yolks:box64`
 
 You generally don't need to edit eggs anymore, but switching a specific server to a native `arm64` Box64 Yolk can still be useful if:

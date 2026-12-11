@@ -65,3 +65,5 @@ sudo ./install.sh --preset full -y
 
 ### 6. Customizing or disabling ACD's automatic OpenJDK / Java fixes
 ACD automatically injects `-XX:-TieredCompilation` (preventing HotSpot C1 entry-patching torn-read crashes while keeping C2 JIT fast) and safe Box64 DynaRec env defaults (`BOX64_DYNAREC_INTERP_SIGNAL=1`, `BOX64_DYNACACHE=0`, `BOX64_DYNAREC_STRONGMEM=2`, `BOX64_AVX=0`, etc.) when launching `java`. If you use a non-HotSpot JVM or want to manage flags yourself, set `ACD_NO_JVM_FIX=1` (or pass your own `-XX:+TieredCompilation` / `BOX64_*` values, which ACD respects). For production Java servers, native `arm64` OpenJDK images remain fastest.
+
+If an `amd64` **PaperMC** server hangs at 100% of 1 vCore shortly after booting or when a player joins (`[spark] Timed out waiting for world statistics`), set `spark.enabled: false` in `config/paper-global.yml` — Spark's native `libasyncProfiler.so` triggers nested `SIGSEGV` inside `SIGVTALRM` handlers, which causes Box64 `v0.4.5` to loop in `CheckExec()`.
