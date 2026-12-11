@@ -219,22 +219,31 @@ static char **set_env_var(char **envp, const char *key, const char *val) {
 }
 
 static char **build_box64_env(char **envp, const char *arg0_override, int default_nobanner) {
-    int need_nobanner = default_nobanner && (find_env_val(envp, "BOX64_NOBANNER") == NULL);
-    int need_arg0 = (arg0_override != NULL) && (find_env_val(envp, "BOX64_ARG0") == NULL);
-    if (!need_nobanner && !need_arg0) return envp;
+    int has_nobanner = (find_env_val(envp, "BOX64_NOBANNER") != NULL);
+    int has_log = (find_env_val(envp, "BOX64_LOG") != NULL);
+    int need_nobanner = default_nobanner && !has_nobanner;
+    int need_log0 = default_nobanner && !has_log && !has_nobanner;
 
     size_t count = 0;
     if (envp) while (envp[count]) count++;
 
-    char **nenv = calloc(count + 3, sizeof(char *));
+    char **nenv = calloc(count + 4, sizeof(char *));
     if (!nenv) return envp;
-    for (size_t i = 0; i < count; i++) nenv[i] = envp[i];
-    size_t idx = count;
+
+    /* Copy envp while stripping any stale BOX64_ARG0 inherited from a parent process */
+    size_t idx = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (strncmp(envp[i], "BOX64_ARG0=", 11) == 0) continue;
+        nenv[idx++] = envp[i];
+    }
 
     if (need_nobanner) {
         nenv[idx++] = "BOX64_NOBANNER=1";
     }
-    if (need_arg0) {
+    if (need_log0) {
+        nenv[idx++] = "BOX64_LOG=0";
+    }
+    if (arg0_override != NULL) {
         size_t alen = strlen("BOX64_ARG0=") + strlen(arg0_override) + 1;
         char *buf = malloc(alen);
         if (buf) {

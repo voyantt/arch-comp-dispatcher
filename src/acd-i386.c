@@ -130,6 +130,18 @@ static int extract_file_atomic(const char *dir, const char *name,
     return 0;
 }
 
+static void cleanup_tmp_rt_dir(const char *dir) {
+    char path[256];
+    size_t nfiles = sizeof(rt_files) / sizeof(rt_files[0]);
+    for (size_t i = 0; i < nfiles; i++) {
+        snprintf(path, sizeof(path), "%s/%s", dir, rt_files[i].name);
+        unlink(path);
+    }
+    snprintf(path, sizeof(path), "%s/.ready", dir);
+    unlink(path);
+    rmdir(dir);
+}
+
 static int ensure_box64_rt(void) {
     struct stat st;
     if (lstat(RT_DIR, &st) == 0) {
@@ -144,23 +156,40 @@ static int ensure_box64_rt(void) {
     if (statvfs("/tmp", &vfs) != 0) return -1;
     if ((vfs.f_flag & ST_RDONLY) || (vfs.f_flag & ST_NOEXEC)) return -1;
 
-    if (mkdir(RT_DIR, 0755) < 0 && errno != EEXIST) return -1;
-    if (lstat(RT_DIR, &st) != 0 || !S_ISDIR(st.st_mode) || (st.st_mode & 0002)) return -1;
-    (void)chmod(RT_DIR, 0755);
+    /* Extract into a private staging directory, then publish atomically via rename(). */
+    char tmpdir[] = "/tmp/.acd-rt-tmp-XXXXXX";
+    if (!mkdtemp(tmpdir)) return -1;
+    if (chmod(tmpdir, 0755) < 0) {
+        rmdir(tmpdir);
+        return -1;
+    }
 
     size_t nfiles = sizeof(rt_files) / sizeof(rt_files[0]);
     for (size_t i = 0; i < nfiles; i++) {
-        if (extract_file_atomic(RT_DIR, rt_files[i].name,
+        if (extract_file_atomic(tmpdir, rt_files[i].name,
                                 rt_files[i].start, rt_files[i].end, 0755) != 0) {
+            cleanup_tmp_rt_dir(tmpdir);
             return -1;
         }
     }
 
     static const unsigned char ready_byte = '1';
-    if (extract_file_atomic(RT_DIR, ".ready", &ready_byte, &ready_byte + 1, 0644) != 0) {
+    if (extract_file_atomic(tmpdir, ".ready", &ready_byte, &ready_byte + 1, 0644) != 0) {
+        cleanup_tmp_rt_dir(tmpdir);
         return -1;
     }
-    return 0;
+
+    if (rename(tmpdir, RT_DIR) == 0) {
+        return 0;
+    }
+
+    /* Another concurrent process won the race; clean up our staging dir and verify RT_DIR. */
+    cleanup_tmp_rt_dir(tmpdir);
+    if (lstat(RT_DIR, &st) == 0 && S_ISDIR(st.st_mode) && !(st.st_mode & 0002) &&
+        access(RT_DIR "/.ready", F_OK) == 0 && access(RT_DIR "/box64", X_OK) == 0) {
+        return 0;
+    }
+    return -1;
 }
 
 static int run_container_box32(int argc, char **argv, char **envp, int next_depth) {

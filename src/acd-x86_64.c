@@ -63,13 +63,14 @@ static int elf_is_glibc_x86_64(const char *path) {
     return is_glibc;
 }
 
-static int is_shell_or_probe(const char *path) {
+static int prefer_qemu_in_container(const char *path) {
     return strcmp(path, "/bin/sh") == 0 ||
            strcmp(path, "/usr/bin/sh") == 0 ||
            strcmp(path, "/bin/dash") == 0 ||
            strcmp(path, "/usr/bin/dash") == 0 ||
            strcmp(path, "/usr/bin/lscpu") == 0 ||
-           strcmp(path, "/bin/lscpu") == 0;
+           strcmp(path, "/bin/lscpu") == 0 ||
+           strcmp(path, "/usr/bin/perl") == 0;
 }
 
 static int run_embedded_box64(int argc, char **argv, char **envp, int next_depth) {
@@ -167,7 +168,7 @@ int main(int argc, char **argv, char **envp) {
         return run_host_box64(host_box64, argc, argv, envp);
     }
 #if HAVE_BOX64_STATIC
-    if (is_shell_or_probe(argv[1])) {
+    if (prefer_qemu_in_container(argv[1])) {
         return run_embedded_qemu(argc, argv, envp);
     }
     if (elf_is_glibc_x86_64(argv[1])) {
