@@ -8,14 +8,14 @@
 
 When Wings pulls and starts an unmodified `linux/amd64` Egg/Yolk:
 
-1. **Install scripts (`bash`, `curl`, `tar`, `unzip`, `apt-get`, `jq`):**
-   - 64-bit `glibc` tools run transparently under embedded `box64-static` with `BOX64_NOBANNER=1` so `$(...)` output captures aren't polluted by `[BOX64]` banners.
-   - `/bin/sh` and Alpine (`musl`) install containers run under `qemu-x86_64`.
+1. **Install scripts & entrypoints (`tini`, `bash`, `ip`, `sed`, `curl`, `tar`, `unzip`, `apt-get`, `jq`):**
+   - Container OS plumbing (`/bin/*`, `/usr/bin/*`, `apt-get`, `dpkg`, etc.) and Alpine (`musl`) install containers run under embedded `qemu-x86_64` with zero `dlerror` or glibc version conflicts across Debian 12/13, Ubuntu 22.04/24.04+, Fedora, and Arch.
+   - `BOX64_NOBANNER=1` is enabled inside containers so `$(...)` output captures aren't polluted by `[BOX64]` banners.
 2. **SteamCMD (`linux32/steamcmd`):**
-   - Because SteamCMD lives under `/home/container/...` (outside `/usr/bin`), `acd-i386` automatically extracts `/tmp/.acd-box64-rt-v1/` (`0755`, compatible with Pelican's non-root `container` user) and runs it under **Box32 DynaRec** (with automatic fallback to `qemu-i386` if `/tmp` is read-only or `noexec`).
-3. **Game server binaries:**
-   - **64-bit `x86_64` game servers** (Palworld, Enshrouded, Valheim, Vintage Story, Terraria, Factorio, etc.) automatically run on **`box64-static`** at ~99% of native `yolks:box64` per-core speed.
-   - **32-bit `i386` game servers** (Source/GoldSrc `srcds_linux`, older dedicated servers) automatically run on **Box32 DynaRec**.
+   - Because SteamCMD lives under `/home/container/...` (outside `/usr/bin`), `acd-i386` automatically stages `/tmp/.acd-box64-rt-v1/` (`0755`, compatible with Pelican's non-root `container` user) and runs it under **Box32 DynaRec** (with automatic fallback to `qemu-i386` if `/tmp` is read-only or `noexec`).
+3. **Game server binaries & runtimes:**
+   - **64-bit `x86_64` game servers & JVMs** (Palworld, Enshrouded, Valheim, Vintage Story, Terraria, Factorio, OpenJDK/Minecraft, etc.) automatically run on the **shared full-symbol Box64+Box32 mini-runtime** (`/tmp/.acd-box64-rt-v1/box64`) at ~100% of native `yolks:box64` speed — including full glibc symbols like `__xmknod` required by OpenJDK `libnio.so`.
+   - **32-bit `i386` game servers** (Source/GoldSrc `srcds_linux`, older dedicated servers) share the same **Box32 DynaRec** runtime automatically.
 
 ---
 
@@ -32,10 +32,18 @@ If a specific game server or installer hits a Box64/Box32 compatibility bug, ope
 
 ---
 
+## Note on Java / Minecraft Servers (`yolks:java_*`)
+
+ACD includes full-symbol `box64-rt` support (fixing OpenJDK `libnio.so` `__xmknod`) and automatically injects safe HotSpot Box64 defaults (`BOX64_AVX=0`, `BOX64_SSE42=0`, `BOX64_DYNAREC_STRONGMEM=2`, `BOX64_DYNAREC_BIGBLOCK=0`, `BOX64_DYNAREC_SAFEFLAGS=2`, `BOX64_DYNAREC_CALLRET=0`, `BOX64_DYNAREC_DIRTY=0`) so unmodified `amd64` Java tools, installers, and servers can launch cleanly.
+
+However, **always prefer native `arm64` Java Yolks (such as `ghcr.io/pelican-eggs/yolks:java_25`) for production Minecraft/Java servers** rather than pinning an `amd64` digest:
+- Java bytecode is architecture-independent, so native `arm64` OpenJDK runs at 100% native speed.
+- Running an `amd64` HotSpot JVM under Box64 means double-JIT compilation (HotSpot C1/C2 generating self-modifying x86_64 machine code on top of Box64's ARM64 DynaRec), which is both much slower and subject to intermittent upstream Box64 DynaRec `SIGILL`/`SIGSEGV` races during heavy concurrent JIT compilation.
+
 ## When to Still Use Native `ghcr.io/pelican-eggs/yolks:box64`
 
 You generally don't need to edit eggs anymore, but switching a specific server to a native `arm64` Box64 Yolk can still be useful if:
-- The game requires host-wrapped non-core libraries (such as audio/GUI libraries not compiled into `box64-static`), or
-- You want zero container `/tmp` footprint even for heavy 32-bit workloads.
+- The game requires host-wrapped non-core libraries (such as audio/GUI libraries not bundled in the minimal glibc mini-runtime), or
+- You want zero container `/tmp` footprint for heavy workloads.
 
 Because ACD only intercepts `x86_64` and `i386` ELFs, native `arm64` containers (`yolks:box64`, Traefik, Pelican Panel, MongoDB, native Java/Minecraft) bypass ACD completely with zero overhead.

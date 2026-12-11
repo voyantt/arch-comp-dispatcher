@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Defaults (Full Stack)
 BUILD_X64=1
-X64_CONTAINER="box64"      # box64 | qemu
+X64_CONTAINER="box64-rt"   # box64-rt | box64-static | qemu
 BUILD_I386=1
 I386_CONTAINER="box32"     # box32 | qemu
 BANNER_MODE="host-only"    # host-only | silent | always
@@ -41,17 +41,18 @@ arch-comp-dispatcher (ACD) v$VERSION — Transparent Box64/Box32 + QEMU binfmt_m
 Usage: sudo ./install.sh [options]
 
 Presets:
-  --preset full             (Default) x86_64 (Host Box64 + Container box64-static + QEMU)
-                            + i386 (Host Box32 + Container Box32 mini-runtime + qemu-i386)
+  --preset full             (Default) x86_64 (Host Box64 + Container full Box64 runtime + QEMU)
+                            + i386 (Host Box32 + Container Box32 runtime + qemu-i386)
   --preset in-memory        Pure in-memory containers (zero /tmp extraction):
                             x86_64 (box64-static + QEMU) + i386 (qemu-i386 in containers)
-  --preset qemu-containers  Fast install (no box64-static compile):
+  --preset qemu-containers  Fast install (no Box64 container runtime):
                             Host Box64/Box32 + Container QEMU for both x86_64 and i386
   --preset x64-only         Install acd-x86_64 only (no i386 handler)
 
 Fine-grained options (combinable freely):
   --with-x64 / --no-x64             Enable or disable acd-x86_64
-  --x64-container <box64|qemu>      Container backend for x86_64 glibc binaries
+  --x64-container <box64-rt|box64-static|qemu>
+                                    Container backend for x86_64 apps/games/runtimes
   --with-i386 / --no-i386           Enable or disable acd-i386
   --i386-container <box32|qemu>     Container backend for 32-bit glibc apps
   --banner <host-only|silent|always> Box64 startup banner policy (default: host-only)
@@ -74,11 +75,11 @@ EOF
 apply_preset() {
     case "$1" in
         full)
-            BUILD_X64=1; X64_CONTAINER="box64"
+            BUILD_X64=1; X64_CONTAINER="box64-rt"
             BUILD_I386=1; I386_CONTAINER="box32"
             ;;
         in-memory)
-            BUILD_X64=1; X64_CONTAINER="box64"
+            BUILD_X64=1; X64_CONTAINER="box64-static"
             BUILD_I386=1; I386_CONTAINER="qemu"
             ;;
         qemu-containers)
@@ -86,7 +87,7 @@ apply_preset() {
             BUILD_I386=1; I386_CONTAINER="qemu"
             ;;
         x64-only)
-            BUILD_X64=1; X64_CONTAINER="box64"
+            BUILD_X64=1; X64_CONTAINER="box64-rt"
             BUILD_I386=0; I386_CONTAINER="qemu"
             ;;
         *)
@@ -180,16 +181,14 @@ if [[ "$NON_INTERACTIVE" -eq 0 && -t 0 ]]; then
     echo ""
 
     echo -e "${BOLD}Choose an installation profile:${RESET}"
-    echo "  1) Full Stack (Recommended)"
+    echo "  1) Full Stack (Recommended — full Box64 + Box32 symbols, fast install)"
     echo "     - Host: dynamic Box64 + Box32 (no prefix needed)"
-    echo "     - Containers (x86_64): box64-static (glibc) + qemu-x86_64 (musl/static)"
-    echo "     - Containers (i386):   Box32 mini-runtime (apps/games) + qemu-i386 (coreutils/fallback)"
-    echo "  2) Pure In-Memory Containers (Zero /tmp files in containers)"
+    echo "     - Containers (x86_64): full Box64 mini-runtime (apps/games/Java) + qemu-x86_64 (OS/musl)"
+    echo "     - Containers (i386):   shared Box32 mini-runtime (apps/games) + qemu-i386 (OS/musl)"
+    echo "  2) Pure In-Memory Containers (Zero /tmp files in containers; compiles box64-static)"
     echo "     - Host: dynamic Box64 + Box32"
-    echo "     - Containers: box64-static (x86_64 glibc) + qemu-x86_64 / qemu-i386 (memfd only)"
-    echo "  3) QEMU-Only Containers (Fastest install — no Box64 static compile)"
-    echo "     - Host: dynamic Box64 + Box32"
-    echo "     - Containers: qemu-x86_64 & qemu-i386 (pure memfd)"
+    echo "     - Containers: box64-static (x86_64 workloads) + qemu-x86_64 / qemu-i386 (memfd only)"
+    echo "  3) QEMU-Only Containers (Host Box64/Box32 + Container QEMU)"
     echo "  4) 64-bit Only (acd-x86_64 only, no i386 handler)"
     echo "  5) Custom (pick every option individually)"
     echo ""
@@ -202,8 +201,8 @@ if [[ "$NON_INTERACTIVE" -eq 0 && -t 0 ]]; then
         3) apply_preset qemu-containers ;;
         4)
             apply_preset x64-only
-            if prompt_yn "Use box64-static inside amd64 glibc containers (vs QEMU-only)?" "y"; then
-                X64_CONTAINER="box64"
+            if prompt_yn "Use full Box64 runtime inside amd64 containers (vs QEMU-only)?" "y"; then
+                X64_CONTAINER="box64-rt"
             else
                 X64_CONTAINER="qemu"
             fi
@@ -212,11 +211,17 @@ if [[ "$NON_INTERACTIVE" -eq 0 && -t 0 ]]; then
             echo ""
             if prompt_yn "Install 64-bit acd-x86_64?" "y"; then
                 BUILD_X64=1
-                if prompt_yn "  Use box64-static for glibc amd64 containers (with QEMU fallback for musl/static)?" "y"; then
-                    X64_CONTAINER="box64"
-                else
-                    X64_CONTAINER="qemu"
-                fi
+                echo "  Container x86_64 backend:"
+                echo "    1) Full Box64 mini-runtime + QEMU (Recommended — full symbols incl. Java NIO)"
+                echo "    2) box64-static (pure in-memory memfd) + QEMU"
+                echo "    3) QEMU only"
+                read -rp "  Choose [1-3] (default: 1): " x64c
+                case "${x64c:-1}" in
+                    1) X64_CONTAINER="box64-rt" ;;
+                    2) X64_CONTAINER="box64-static" ;;
+                    3) X64_CONTAINER="qemu" ;;
+                    *) X64_CONTAINER="box64-rt" ;;
+                esac
             else
                 BUILD_X64=0
             fi
@@ -252,7 +257,7 @@ if [[ "$NON_INTERACTIVE" -eq 0 && -t 0 ]]; then
     esac
 
     echo ""
-    if [[ "$BUILD_X64" -eq 1 && "$X64_CONTAINER" == "box64" && -x /usr/local/lib/box64-static ]]; then
+    if [[ "$BUILD_X64" -eq 1 && "$X64_CONTAINER" == "box64-static" && -x /usr/local/lib/box64-static ]]; then
         if prompt_yn "Existing /usr/local/lib/box64-static found. Reuse it instead of recompiling?" "y"; then
             SKIP_BOX64_STATIC_BUILD=1
         fi
@@ -282,7 +287,9 @@ if [[ "$BUILD_X64" -eq 0 && "$BUILD_I386" -eq 0 ]]; then
     err "Nothing selected to install (both x86_64 and i386 disabled)."
     exit 1
 fi
-case "$X64_CONTAINER" in box64|qemu) ;; *) err "Invalid --x64-container: $X64_CONTAINER"; exit 1 ;; esac
+# Normalize backwards-compatible --x64-container box64 -> box64-rt
+[[ "$X64_CONTAINER" == "box64" ]] && X64_CONTAINER="box64-rt"
+case "$X64_CONTAINER" in box64-rt|box64-static|qemu) ;; *) err "Invalid --x64-container: $X64_CONTAINER"; exit 1 ;; esac
 case "$I386_CONTAINER" in box32|qemu) ;; *) err "Invalid --i386-container: $I386_CONTAINER"; exit 1 ;; esac
 case "$BANNER_MODE" in
     host-only) DEFAULT_HOST_NOBANNER=0; DEFAULT_CONTAINER_NOBANNER=1 ;;
@@ -291,10 +298,14 @@ case "$BANNER_MODE" in
     *)         err "Invalid --banner: $BANNER_MODE"; exit 1 ;;
 esac
 
+HAVE_BOX64_RT=0
+[[ "$BUILD_X64" -eq 1 && "$X64_CONTAINER" == "box64-rt" ]] && HAVE_BOX64_RT=1
 HAVE_BOX64_STATIC=0
-[[ "$BUILD_X64" -eq 1 && "$X64_CONTAINER" == "box64" ]] && HAVE_BOX64_STATIC=1
+[[ "$BUILD_X64" -eq 1 && "$X64_CONTAINER" == "box64-static" ]] && HAVE_BOX64_STATIC=1
 HAVE_BOX32_RT=0
 [[ "$BUILD_I386" -eq 1 && "$I386_CONTAINER" == "box32" ]] && HAVE_BOX32_RT=1
+NEED_BOX64_RT=0
+[[ "$HAVE_BOX64_RT" -eq 1 || "$HAVE_BOX32_RT" -eq 1 ]] && NEED_BOX64_RT=1
 
 echo ""
 echo -e "${BOLD}Installation Plan:${RESET}"
@@ -369,8 +380,8 @@ if [[ -x "$HOST_BOX64" ]]; then
     ok "Host Box64 detected: $HOST_BOX64"
 else
     warn "Host Box64 not found at $HOST_BOX64. Host x86 binaries will fall back to QEMU until Box64 is installed."
-    if [[ "$HAVE_BOX32_RT" -eq 1 ]]; then
-        err "Container Box32 mini-runtime requires dynamic host Box64+Box32 to be installed first (re-run with --build-host-box64 or choose --i386-container qemu)."
+    if [[ "$NEED_BOX64_RT" -eq 1 ]]; then
+        err "Container Box64/Box32 mini-runtime requires dynamic host Box64+Box32 to be installed first (re-run with --build-host-box64 or choose --preset qemu-containers)."
         exit 1
     fi
 fi
@@ -385,9 +396,9 @@ if [[ "$HAVE_BOX64_STATIC" -eq 1 ]]; then
     fi
 fi
 
-# Step 4: Prepare Box32 mini-runtime if needed
-if [[ "$HAVE_BOX32_RT" -eq 1 ]]; then
-    info "Preparing Box64+Box32 mini-runtime in /usr/local/lib/box64-rt..."
+# Step 4: Prepare shared Box64+Box32 mini-runtime if needed
+if [[ "$NEED_BOX64_RT" -eq 1 ]]; then
+    info "Preparing shared Box64+Box32 mini-runtime in /usr/local/lib/box64-rt..."
     bash "$SCRIPT_DIR/scripts/prepare-box64-rt.sh" "$HOST_BOX64" /usr/local/lib/box64-rt
 fi
 
@@ -425,6 +436,7 @@ make -C "$SCRIPT_DIR" clean
 make -C "$SCRIPT_DIR" install \
     BUILD_X64="$BUILD_X64" \
     BUILD_I386="$BUILD_I386" \
+    HAVE_BOX64_RT="$HAVE_BOX64_RT" \
     HAVE_BOX64_STATIC="$HAVE_BOX64_STATIC" \
     HAVE_BOX32_RT="$HAVE_BOX32_RT" \
     DEFAULT_HOST_NOBANNER="$DEFAULT_HOST_NOBANNER" \
@@ -438,6 +450,7 @@ mkdir -p /etc/arch-comp-dispatcher
 cat <<EOF > /etc/arch-comp-dispatcher/config.env
 BUILD_X64=$BUILD_X64
 BUILD_I386=$BUILD_I386
+HAVE_BOX64_RT=$HAVE_BOX64_RT
 HAVE_BOX64_STATIC=$HAVE_BOX64_STATIC
 HAVE_BOX32_RT=$HAVE_BOX32_RT
 DEFAULT_HOST_NOBANNER=$DEFAULT_HOST_NOBANNER

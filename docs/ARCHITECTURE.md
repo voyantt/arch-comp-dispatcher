@@ -29,40 +29,45 @@ To embed static payloads (`box64-static`, `qemu-x86_64`, `qemu-i386`) inside the
 
 ---
 
-## 3. Smart ELF `PT_INTERP` Routing (`acd-x86_64`)
+## 3. Smart ELF `PT_INTERP` & Path Routing (`acd-x86_64`)
 
-Inside containers (`/.dockerenv` or `/run/.containerenv` present), `acd-x86_64` reads the target binary's ELF64 program headers directly via `pread()`:
+Inside containers (`/.dockerenv` or `/run/.containerenv` present), `acd-x86_64` canonicalizes the target path and reads the ELF64 program headers directly via `pread()`:
 
-- **`PT_INTERP` contains `ld-linux-x86-64.so` (and not `musl`):** Routed to embedded `box64-static` with `BOX64_NOBANNER=1` (unless overridden).
+- **Workload / app / runtime `glibc` ELFs** (`PT_INTERP` contains `ld-linux-x86-64.so` and not `musl` — including `/home/container/*`, `/opt/*`, `/app/*`, `/usr/local/*`, and compute runtimes like `java`, `python3`, `node`, `dotnet`, `mono`, `wine`, `7z`, `ffmpeg`):
+  - **Default (`--preset full`, `HAVE_BOX64_RT=1`):** Routed to the **shared full-symbol Box64+Box32 mini-runtime** (`/tmp/.acd-box64-rt-v1/box64`). Because this is the full unpatched dynamic Box64 binary paired with its 9 ARM64 glibc `.so` files, it includes 100% of upstream Box64's wrapped glibc symbols (including `__xmknod` required by OpenJDK `libnio.so`, `ether_ntoa_r`, `__fgets_unlocked_chk`, `arc4random_buf`, etc.) and requires zero `box64-static` compilation during install.
+  - **Automatic HotSpot JVM profile:** When launching `java` / `javaw` / `javac` / `jshell`, `acd-x86_64` automatically injects safe Box64 DynaRec defaults (`BOX64_AVX=0`, `BOX64_SSE42=0`, `BOX64_DYNAREC_STRONGMEM=2`, `BOX64_DYNAREC_BIGBLOCK=0`, `BOX64_DYNAREC_SAFEFLAGS=2`, `BOX64_DYNAREC_CALLRET=0`, `BOX64_DYNAREC_DIRTY=0`) unless explicitly overridden in the environment, preventing HotSpot C1/C2 JIT livelocks and `SIGILL` faults on ARM64 while leaving non-Java workloads at full AVX2/BIGBLOCK speed.
+  - **Optional pure in-memory mode (`--preset in-memory`, `HAVE_BOX64_STATIC=1`):** Routed to embedded patched `box64-static` directly via `memfd_create` + `execveat` with zero `/tmp` writes.
+  - **Read-only / `noexec` `/tmp`:** Automatically falls back to `box64-static` (if embedded) or pure in-memory `qemu-x86_64`.
+- **Container OS plumbing** (`/bin/*`, `/sbin/*`, `/usr/bin/*`, `/usr/sbin/*`, `/lib/*`, `/usr/lib/*` minus compute runtimes, plus package-manager subtrees `apt*`/`dpkg*`/`dnf`/`yum`/`rpm`/`pacman` with scoped `ACD_MODE=qemu`): Routed to embedded `qemu-x86_64` for 100% compatibility across Debian 12/13, Ubuntu 22.04/24.04+, Fedora, and Arch entrypoints (`tini`, `bash`, `ip`, `sed`, `gpgv`, `apt-get`).
 - **No `PT_INTERP` (static `x86_64` ELF, e.g., Go tools, `7zzs`, `busybox-static`) or `musl` (Alpine `ld-musl-x86_64.so.1`):** Routed to embedded `qemu-x86_64`.
-- **`/bin/sh`, `/bin/dash`, `/usr/bin/lscpu`:** Routed to embedded `qemu-x86_64` for fast shell startup and to prevent startup recursion.
 
-### Why `patches/box64-static.patch` Is Required
+### Why `patches/box64-static.patch` Exists (for `--preset in-memory`)
 
-Upstream Box64 marks `-DSTATICBUILD=ON` as experimental and has two blockers inside containers:
+When `--preset in-memory` (`HAVE_BOX64_STATIC=1`) is chosen instead of the default shared mini-runtime, upstream Box64's experimental `-DSTATICBUILD=ON` has two blockers inside containers:
 
 1. **Broken `getopt` / `getopt_long`:** Upstream excludes `globalsymbols.c` in `STATICBUILD` and stubs `my_updateGlobalOpt()` / `my_checkGlobalOpt()` as empty no-ops, causing GNU coreutils (`uname -m`, `ls -la`, `grep -i`, `head -n1`, `tar`, `apt`) to fail because `optind`/`optarg` are never synced back to guest memory. Our patch restores `optarg`/`optind`/`opterr`/`optopt` synchronization under `#ifdef STATICBUILD`.
 2. **`memfd` child-process `execve`:** Box64 normally intercepts `execv`/`execve`/`execvp`/`execvpe`/`posix_spawn`/`posix_spawnp` and prepends `my_context->box64path`. When launched from a `memfd`, `box64path` is not an executable file on disk, so child processes would fail with `ENOENT`. Our patch checks `access(my_context->box64path, X_OK) != 0` and delegates child execs directly to the kernel so `binfmt_misc` dispatches each child (`glibc`, `musl`, static, `i386`) cleanly.
 3. **Non-executable `argv[0]` for `realpath()`:** Box64 calls `realpath(argv[0], NULL)` during startup and crashes if it returns `NULL`. `acd-x86_64` passes an existing non-executable regular file (`/etc/hosts`, falling back to `/etc/resolv.conf`, `/etc/hostname`, `/etc/passwd`) as `argv[0]` so `realpath()` succeeds while `access(box64path, X_OK) != 0` still activates kernel `binfmt_misc` delegation.
 
+*(Note: Upstream `STATICBUILD=ON` also strips ~50 glibc symbol wrappers such as `__xmknod` needed by OpenJDK `libnio.so`, which is why `--preset full` uses the full dynamic `box64-rt` mini-runtime by default.)*
+
 ### Startup `popen("lscpu")` Recursion Guard
 
-During startup, Box64 calls `popen("lscpu", "r")`, which executes `/bin/sh -c -- lscpu`. Inside an `amd64` container, `/bin/sh` is an `x86_64` glibc binary — without protection, `box64-static` would invoke `/bin/sh` → `acd-x86_64` → `box64-static` in an infinite fork bomb.
+During startup, Box64 calls `popen("lscpu", "r")`, which executes `/bin/sh -c -- lscpu`. Inside an `amd64` container, `/bin/sh` is an `x86_64` glibc binary — without protection, Box64 would invoke `/bin/sh` → `acd-x86_64` → Box64 in an infinite fork bomb.
 
 Three independent guards prevent this permanently:
 1. Short-circuiting `/bin/sh -c -- lscpu` when `_ACD_BOX64_DEPTH > 0` (returns `1` in <0.01 ms; Box64 falls back cleanly).
-2. Routing `/bin/sh`, `/bin/dash`, and `lscpu` to `qemu-x86_64` in containers.
-3. Enforcing a hard `_ACD_BOX64_DEPTH` circuit breaker (max depth `12` → forces `ACD_MODE=qemu`).
+2. Routing container OS plumbing (`/bin/sh`, `/bin/dash`, `lscpu`, `tini`, `bash`) to `qemu-x86_64`.
+3. Enforcing a hard `_ACD_BOX64_DEPTH` circuit breaker (max depth `32` → forces `ACD_MODE=qemu`).
 
 ---
 
-## 4. Container Box32 Mini-Runtime (`acd-i386`)
+## 4. Shared Box64 + Box32 Mini-Runtime (`src/box64_rt.h`)
 
-Upstream Box64 explicitly disables `BOX32` in `STATICBUILD=ON` builds. To still deliver full Box32 DynaRec inside unmodified containers:
+Both `acd-x86_64` (`--preset full`) and `acd-i386` share the same self-contained ARM64 Box64+Box32 mini-runtime (`src/box64_rt.h`):
 
 1. `scripts/prepare-box64-rt.sh` packages the unpatched stripped dynamic `box64` (`box64.bin`, untouched so its custom `0x34800000` linker layout stays intact), a tiny static C launcher shim (`src/box64-shim.c`), and the 9 ARM64 glibc runtime libraries (`ld-linux-aarch64.so.1`, `libc.so.6`, `libm.so.6`, `libresolv.so.2`, `libgcc_s.so.1`, `libpthread.so.0`, `libdl.so.2`, `librt.so.1`, `libutil.so.1`) into `/usr/local/lib/box64-rt/`.
-2. `acd-i386` embeds all 11 files plus `qemu-i386`.
-3. Inside a container:
-   - 32-bit OS coreutils (`/bin/*`, `/sbin/*`, `/usr/bin/*`, `/usr/sbin/*`, `/lib/*`, `/usr/lib/*`) route to `qemu-i386` because modern Debian 12+ 32-bit coreutils use `RELR` and 64-bit `time_t` symbols not yet wrapped by Box32.
-   - Non-system 32-bit `glibc` application/game binaries (e.g., `/home/container/steamcmd/linux32/steamcmd`, dedicated game servers) trigger a one-time atomic extraction (`mkstemp` + `fchmod(0755)` + `rename`, gated by `.ready`) into `/tmp/.acd-box64-rt-v1/` and run via `/tmp/.acd-box64-rt-v1/box64` (Box32 DynaRec).
-   - If `/tmp` is read-only or `noexec` (`statvfs` checks `ST_RDONLY | ST_NOEXEC`), extraction is skipped cleanly and execution falls back to pure in-memory `qemu-i386`.
+2. Both `acd-x86_64` and `acd-i386` embed those 11 files alongside their static QEMU fallback (`qemu-x86_64` / `qemu-i386`).
+3. Inside a container, the first 64-bit or 32-bit `glibc` workload binary triggers a race-free atomic directory staging (`mkdtemp("/tmp/.acd-rt-tmp-XXXXXX")` → write all files `0755` → single atomic `rename()` to `/tmp/.acd-box64-rt-v1/`, safe under concurrent multi-process launches and non-root users). Subsequent 64-bit and 32-bit launches reuse the same `/tmp/.acd-box64-rt-v1/box64` immediately.
+4. For 32-bit containers (`acd-i386`), OS coreutils (`/bin/*`, `/sbin/*`, `/usr/bin/*`, `/usr/sbin/*`, `/lib/*`, `/usr/lib/*`) route to `qemu-i386` because modern Debian 12+ 32-bit coreutils use `RELR` and 64-bit `time_t` symbols not yet wrapped by Box32, while non-system 32-bit apps/games (e.g., `/home/container/steamcmd/linux32/steamcmd`, `srcds_linux`) run under Box32 DynaRec.
+5. If `/tmp` is read-only or `noexec` (`statvfs` checks `ST_RDONLY | ST_NOEXEC`), staging is skipped cleanly and execution falls back to `box64-static` (if compiled in) or pure in-memory QEMU (`qemu-x86_64` / `qemu-i386`).

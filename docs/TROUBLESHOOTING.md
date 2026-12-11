@@ -61,5 +61,7 @@ sudo ./install.sh --preset full -y
 ```
 
 ### 5. Container `/tmp` is `noexec` or read-only
-- `acd-x86_64` runs purely from `memfd` in RAM and works even with a read-only rootfs and `noexec` `/tmp`.
-- `acd-i386` checks `statvfs("/tmp")` for `ST_RDONLY | ST_NOEXEC` and automatically falls back to pure in-memory `qemu-i386` without writing anything to `/tmp`.
+- Both `acd-x86_64` and `acd-i386` check `statvfs("/tmp")` for `ST_RDONLY | ST_NOEXEC` before staging `/tmp/.acd-box64-rt-v1`. When `/tmp` is read-only or `noexec`, they automatically fall back without writing anything to `/tmp` (using `box64-static` if built with `--preset in-memory`, or pure in-memory `qemu-x86_64` / `qemu-i386`).
+
+### 6. Intermittent `SIGILL` / `SIGSEGV` in `amd64` OpenJDK / Java JIT frames
+ACD automatically applies safe Box64 DynaRec defaults for `java`/`javac`/`jshell`, which fixes startup hangs and allows `amd64` OpenJDK tools and servers to boot. However, modern HotSpot C1/C2 concurrent JIT compilation can still occasionally race with Box64's ARM64 DynaRec under heavy load. For long-running Java servers (Minecraft, Paper, Forge, etc.), use a native `arm64` OpenJDK / Pelican Yolk image whenever available (Java bytecode runs natively on `arm64` with zero emulation overhead).

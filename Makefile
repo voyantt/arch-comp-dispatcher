@@ -4,7 +4,8 @@ STRIP ?= strip
 # Feature toggles (override via command line or install.sh)
 BUILD_X64 ?= 1
 BUILD_I386 ?= 1
-HAVE_BOX64_STATIC ?= 1
+HAVE_BOX64_RT ?= 1
+HAVE_BOX64_STATIC ?= 0
 HAVE_BOX32_RT ?= 1
 DEFAULT_HOST_NOBANNER ?= 0
 DEFAULT_CONTAINER_NOBANNER ?= 1
@@ -25,7 +26,9 @@ COMMON_CFLAGS := -O2 -Wall -Wextra -static \
 	-DDEFAULT_CONTAINER_NOBANNER=$(DEFAULT_CONTAINER_NOBANNER)
 
 X64_CFLAGS := $(COMMON_CFLAGS) \
+	-DHAVE_BOX64_RT=$(HAVE_BOX64_RT) \
 	-DHAVE_BOX64_STATIC=$(HAVE_BOX64_STATIC) \
+	-DBOX64_RT_HOST_DIR=\"$(BOX64_RT_DIR)\" \
 	-DBOX64_STATIC_PATH=\"$(BOX64_STATIC)\" \
 	-DQEMU_X86_64_PATH=\"$(QEMU_X86_64)\"
 
@@ -52,11 +55,11 @@ build:
 rt: src/box64-shim.c
 	bash ./scripts/prepare-box64-rt.sh "$(HOST_BOX64)" "$(BOX64_RT_DIR)"
 
-build/acd-x86_64: src/acd-x86_64.c src/dispatch_common.h | build
+build/acd-x86_64: src/acd-x86_64.c src/dispatch_common.h src/box64_rt.h | build
 	$(CC) $(X64_CFLAGS) -o $@ src/acd-x86_64.c
 	$(STRIP) $@
 
-build/acd-i386: src/acd-i386.c src/dispatch_common.h | build
+build/acd-i386: src/acd-i386.c src/dispatch_common.h src/box64_rt.h | build
 	$(CC) $(I386_CFLAGS) -o $@ src/acd-i386.c
 	$(STRIP) $@
 
