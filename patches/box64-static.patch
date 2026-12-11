@@ -1,0 +1,133 @@
+diff --git a/src/wrapped/wrappedlibc.c b/src/wrapped/wrappedlibc.c
+index 6eeb27e..9544a69 100644
+--- a/src/wrapped/wrappedlibc.c
++++ b/src/wrapped/wrappedlibc.c
+@@ -3311,8 +3311,25 @@ static char** spawn_env_with_arg0(char* const envp[], const char* name, const ch
+     return ret;
+ }
+ 
++#ifdef STATICBUILD
++static int box64_use_kernel_binfmt(void)
++{
++    return !my_context->box64path || access(my_context->box64path, X_OK) != 0;
++}
++#endif
++
+ EXPORT int32_t my_execv(x64emu_t* emu, const char* path, char* const argv[])
+ {
++#ifdef STATICBUILD
++    if (box64_use_kernel_binfmt()) {
++        if (isProcSelf(path, "exe")) path = emu->context->fullpath;
++        char** envv = NULL;
++        if (my_environ != my_context->envv) envv = my_environ;
++        if (my__environ != my_context->envv) envv = my__environ;
++        if (my___environ != my_context->envv) envv = my___environ;
++        return envv ? execve(path, argv, envv) : execv(path, argv);
++    }
++#endif
+     int ret;
+     int n = 0;
+     int self = isProcSelf(path, "exe");
+@@ -3417,6 +3434,13 @@ EXPORT int32_t my_execve(x64emu_t* emu, const char* path, char* const argv[], ch
+ {
+     if(!isPathValid(path))
+         return execve(path, argv, envp);
++#ifdef STATICBUILD
++    if (box64_use_kernel_binfmt()) {
++        if (envp == my_context->envv && environ) envp = environ;
++        if (isProcSelf(path, "exe")) path = emu->context->fullpath;
++        return execve(path, argv, envp);
++    }
++#endif
+ 
+     {
+         int n = 0;
+@@ -3545,6 +3569,16 @@ EXPORT int32_t my_execve(x64emu_t* emu, const char* path, char* const argv[], ch
+ // execvp should use PATH to search for the program first
+ EXPORT int32_t my_execvp(x64emu_t* emu, const char* path, char* const argv[])
+ {
++#ifdef STATICBUILD
++    if (box64_use_kernel_binfmt()) {
++        if (isProcSelf(path, "exe")) path = emu->context->fullpath;
++        char** envv = NULL;
++        if (my_environ != my_context->envv) envv = my_environ;
++        if (my__environ != my_context->envv) envv = my__environ;
++        if (my___environ != my_context->envv) envv = my___environ;
++        return envv ? execvpe(path, argv, envv) : execvp(path, argv);
++    }
++#endif
+     {
+         int n = 0;
+         if (argv) while (argv[n]) ++n;
+@@ -3609,6 +3643,13 @@ EXPORT int32_t my_execvp(x64emu_t* emu, const char* path, char* const argv[])
+ // execvp should use PATH to search for the program first
+ EXPORT int32_t my_execvpe(x64emu_t* emu, const char* path, char* argv[], char* const envp[])
+ {
++#ifdef STATICBUILD
++    if (box64_use_kernel_binfmt()) {
++        if (envp == my_context->envv && environ) envp = environ;
++        if (isProcSelf(path, "exe")) path = emu->context->fullpath;
++        return execvpe(path, argv, envp);
++    }
++#endif
+     {
+         int n = 0;
+         if (argv) while (argv[n]) ++n;
+@@ -3824,6 +3865,13 @@ EXPORT int32_t my_execlp(x64emu_t* emu, const char* path)
+ EXPORT int32_t my_posix_spawn(x64emu_t* emu, pid_t* pid, const char* fullpath,
+     const posix_spawn_file_actions_t *actions, const posix_spawnattr_t* attrp,  char* const argv[], char* const envp[])
+ {
++#ifdef STATICBUILD
++    if (box64_use_kernel_binfmt()) {
++        if (envp == my_context->envv && environ) envp = environ;
++        if (isProcSelf(fullpath, "exe")) fullpath = emu->context->fullpath;
++        return posix_spawn(pid, fullpath, actions, attrp, argv, envp);
++    }
++#endif
+     int self = isProcSelf(fullpath, "exe");
+     int x64 = FileIsX64ELF(fullpath);
+     int x86 = my_context->box86path?FileIsX86ELF(fullpath):0;
+@@ -3870,6 +3918,13 @@ EXPORT int32_t my_posix_spawn(x64emu_t* emu, pid_t* pid, const char* fullpath,
+ EXPORT int32_t my_posix_spawnp(x64emu_t* emu, pid_t* pid, const char* path,
+     const posix_spawn_file_actions_t *actions, const posix_spawnattr_t* attrp,  char* const argv[], char* const envp[])
+ {
++#ifdef STATICBUILD
++    if (box64_use_kernel_binfmt()) {
++        if (envp == my_context->envv && environ) envp = environ;
++        if (isProcSelf(path, "exe")) return posix_spawn(pid, emu->context->fullpath, actions, attrp, argv, envp);
++        return posix_spawnp(pid, path, actions, attrp, argv, envp);
++    }
++#endif
+     // need to use BOX64_PATH / PATH here...
+     char* fullpath = ResolveFileSoft(path, &my_context->box64_path);
+     // use fullpath...
+@@ -4807,8 +4862,27 @@ EXPORT void* my_mallinfo2(x64emu_t* emu, void* p)
+ }
+ 
+ #ifdef STATICBUILD
+-void my_updateGlobalOpt() {}
+-void my_checkGlobalOpt() {}
++static void sync_global_opt(int to_host)
++{
++    uintptr_t globoffs, globend;
++    #define SYNC_OPT(A) do { \
++        if (GetGlobalNoWeakSymbolStartEnd(my_context->maplib, #A, &globoffs, &globend, -1, NULL, 0, NULL)) { \
++            if (to_host) memcpy(&A, (void*)globoffs, sizeof(A)); \
++            else memcpy((void*)globoffs, &A, sizeof(A)); \
++        } \
++        if (GetGlobalNoWeakSymbolStartEnd(my_context->maplib, #A, &globoffs, &globend, 2, "GLIBC_2.2.5", 1, NULL)) { \
++            if (to_host) memcpy(&A, (void*)globoffs, sizeof(A)); \
++            else memcpy((void*)globoffs, &A, sizeof(A)); \
++        } \
++    } while(0)
++    SYNC_OPT(optarg);
++    SYNC_OPT(optind);
++    SYNC_OPT(opterr);
++    SYNC_OPT(optopt);
++    #undef SYNC_OPT
++}
++void my_updateGlobalOpt() { sync_global_opt(1); }
++void my_checkGlobalOpt()  { sync_global_opt(0); }
+ #endif
+ 
+ EXPORT int my_getopt(int argc, char* const argv[], const char *optstring)
