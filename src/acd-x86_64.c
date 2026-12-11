@@ -154,9 +154,20 @@ static int run_embedded_box64_static(int argc, char **argv, char **envp, int nex
 #endif
 
 /* HotSpot JVM (OpenJDK) generates self-modifying JIT code and relies on strong x86 memory
-   ordering; Box64's default AVX2/BIGBLOCK/CALLRET/DIRTY/STRONGMEM=0 settings can livelock
-   or trigger SIGILL in compiled C1/C2 frames. Inject safe Box64 defaults only for JVM
-   binaries and only when the user has not explicitly set those variables. */
+   ordering. Under Box64 DynaRec on ARM64, two distinct issues occur with default settings:
+     1. Default AVX2/BIGBLOCK/CALLRET/DIRTY/STRONGMEM=0 settings can livelock or SIGILL.
+     2. HotSpot C1 TieredCompilation aggressively patches nmethod entries (overwriting 7-byte
+        stack bangs with 5-byte deopt jumps) concurrently while Box64's byte-by-byte decoder
+        reads the same code page, causing torn instruction reads (SIGSEGV/SIGILL).
+   Inject safe Box64 defaults for JVM binaries and disable C1 tiered entry-patching churn
+   (-XX:-TieredCompilation, keeping C2 JIT active) for java/javaw unless the user sets
+   ACD_NO_JVM_FIX=1 or explicitly passes their own Tiered/JIT/BOX64_* flags. */
+static int is_java_launcher(const char *p) {
+    const char *base = strrchr(p, '/');
+    base = base ? base + 1 : p;
+    return strcmp(base, "java") == 0 || strcmp(base, "javaw") == 0;
+}
+
 static int is_jvm_binary(const char *p) {
     const char *base = strrchr(p, '/');
     base = base ? base + 1 : p;
@@ -166,8 +177,13 @@ static int is_jvm_binary(const char *p) {
            strcmp(base, "jshell") == 0;
 }
 
+static int jvm_fix_disabled(char **envp) {
+    const char *v = find_env_val(envp, "ACD_NO_JVM_FIX");
+    return v && strcmp(v, "1") == 0;
+}
+
 static char **apply_jvm_box64_defaults(const char *target_path, char **envp) {
-    if (!is_jvm_binary(target_path)) return envp;
+    if (jvm_fix_disabled(envp) || !is_jvm_binary(target_path)) return envp;
     static const char *const defaults[][2] = {
         { "BOX64_AVX", "0" },
         { "BOX64_SSE42", "0" },
@@ -176,6 +192,8 @@ static char **apply_jvm_box64_defaults(const char *target_path, char **envp) {
         { "BOX64_DYNAREC_SAFEFLAGS", "2" },
         { "BOX64_DYNAREC_CALLRET", "0" },
         { "BOX64_DYNAREC_DIRTY", "0" },
+        { "BOX64_DYNAREC_INTERP_SIGNAL", "1" },
+        { "BOX64_DYNACACHE", "0" },
         { NULL, NULL }
     };
     char **cur = envp;
@@ -187,8 +205,38 @@ static char **apply_jvm_box64_defaults(const char *target_path, char **envp) {
     return cur;
 }
 
+static void maybe_inject_jvm_args(int *argc_p, char ***argv_p, char **envp) {
+    int argc = *argc_p;
+    char **argv = *argv_p;
+    if (argc <= 3 || jvm_fix_disabled(envp) || !is_java_launcher(argv[1])) return;
+
+    for (int i = 3; i < argc; i++) {
+        const char *a = argv[i];
+        if (strcmp(a, "-version") == 0 || strcmp(a, "--version") == 0 ||
+            strcmp(a, "-fullversion") == 0 || strcmp(a, "-showversion") == 0 ||
+            strcmp(a, "-help") == 0 || strcmp(a, "-h") == 0 ||
+            strcmp(a, "--help") == 0 || strcmp(a, "-?") == 0 ||
+            strcmp(a, "-Xint") == 0 || strcmp(a, "-Xcomp") == 0 ||
+            strstr(a, "TieredCompilation") != NULL ||
+            strstr(a, "TieredStopAtLevel") != NULL) {
+            return;
+        }
+    }
+
+    char **nargv = calloc((size_t)argc + 2, sizeof(char *));
+    if (!nargv) return;
+    nargv[0] = argv[0];
+    nargv[1] = argv[1];
+    nargv[2] = argv[2];
+    nargv[3] = "-XX:-TieredCompilation";
+    for (int i = 3; i < argc; i++) nargv[i + 1] = argv[i];
+    *argc_p = argc + 1;
+    *argv_p = nargv;
+}
+
 static int run_container_box64(int argc, char **argv, char **envp, int next_depth) {
     char **jenv = apply_jvm_box64_defaults(argv[1], envp);
+    maybe_inject_jvm_args(&argc, &argv, envp);
 #if HAVE_BOX64_RT
     run_container_box64_rt(argc, argv, jenv, next_depth);
 #endif
@@ -203,6 +251,7 @@ static int run_container_box64(int argc, char **argv, char **envp, int next_dept
 static int run_host_box64(const char *box64_path, int argc, char **argv, char **envp) {
     const char *arg0 = (strcmp(argv[1], argv[2]) != 0) ? argv[2] : NULL;
     char **jenv = apply_jvm_box64_defaults(argv[1], envp);
+    maybe_inject_jvm_args(&argc, &argv, envp);
     char **nenv = build_box64_env(jenv, arg0, DEFAULT_HOST_NOBANNER);
     char **nargv = calloc((size_t)argc + 1, sizeof(char *));
     if (!nargv) return 126;

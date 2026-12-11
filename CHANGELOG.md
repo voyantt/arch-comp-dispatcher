@@ -8,7 +8,7 @@
     - Workload / app / JVM / runtime `glibc` ELFs default (`--preset full`) to the shared full-symbol **Box64+Box32 mini-runtime** (`/tmp/.acd-box64-rt-v1/box64`, supporting 100% of upstream Box64 symbols including `__xmknod` for OpenJDK `libnio.so` and zero static Box64 compile time).
     - Optional `--preset in-memory` embeds patched `box64-static` (`patches/box64-static.patch`) for zero `/tmp` writes in containers.
     - Container OS plumbing (`/bin/*`, `/sbin/*`, `/usr/bin/*`, `/usr/sbin/*`, `apt*`/`dpkg*`), `musl`/Alpine, static ELFs, and read-only/`noexec` `/tmp` containers route cleanly to pure in-memory `qemu-x86_64`.
-  - Includes automatic HotSpot JVM Box64 safety defaults (`java`/`javac`/`jshell`) preventing ARM64 JIT livelocks/`SIGILL` with zero user configuration, startup `popen("lscpu")` recursion short-circuit, stale `BOX64_ARG0` sanitization, `BOX64_LOG=0` PTY spam suppression, and `_ACD_BOX64_DEPTH` circuit breaker.
+  - Includes automatic HotSpot JVM Box64 safety defaults (`BOX64_DYNAREC_INTERP_SIGNAL=1`, `BOX64_DYNACACHE=0`, `BOX64_DYNAREC_STRONGMEM=2`, `BOX64_AVX=0`, etc.) and `-XX:-TieredCompilation` injection for `java`/`javaw` (eliminating C1 `nmethod` entry-patching torn-read crashes while keeping C2 JIT active; opt out via `ACD_NO_JVM_FIX=1`), startup `popen("lscpu")` recursion short-circuit, stale `BOX64_ARG0` sanitization, `BOX64_LOG=0` PTY spam suppression, and `_ACD_BOX64_DEPTH` circuit breaker.
   - Fixes AArch64 static `.incbin` GOT folding via `.global` + `.hidden` symbols.
 - **Smart `acd-i386` (`binfmt_misc :FP`):**
   - Routes bare-metal host 32-bit `i386` binaries to host Box32.

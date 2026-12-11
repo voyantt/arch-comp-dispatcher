@@ -102,6 +102,7 @@ Control routing per-command or per-container (e.g., via Pelican Server Environme
 | `ACD_MODE=qemu` | Force embedded `qemu-x86_64` / `qemu-i386` (instant escape hatch if an app hits a Box64/Box32 bug) |
 | `ACD_MODE=box64` | Force Box64 (mini-runtime or `box64-static` in containers, dynamic `box64` on host) |
 | `ACD_MODE=box32` | Force Box32 mini-runtime for 32-bit binaries inside containers (even system paths) |
+| `ACD_NO_JVM_FIX=1` | Disable ACD's automatic OpenJDK HotSpot JVM safety flags (`-XX:-TieredCompilation` and conservative Box64 DynaRec env) |
 | `BOX64_NOBANNER=0` | Re-enable the `[BOX64]` startup banner inside containers for debugging |
 | `BOX64_LOG=1` | Print verbose Box64/Box32 library loading logs |
 

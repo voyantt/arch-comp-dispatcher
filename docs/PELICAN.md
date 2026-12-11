@@ -34,11 +34,9 @@ If a specific game server or installer hits a Box64/Box32 compatibility bug, ope
 
 ## Note on Java / Minecraft Servers (`yolks:java_*`)
 
-ACD includes full-symbol `box64-rt` support (fixing OpenJDK `libnio.so` `__xmknod`) and automatically injects safe HotSpot Box64 defaults (`BOX64_AVX=0`, `BOX64_SSE42=0`, `BOX64_DYNAREC_STRONGMEM=2`, `BOX64_DYNAREC_BIGBLOCK=0`, `BOX64_DYNAREC_SAFEFLAGS=2`, `BOX64_DYNAREC_CALLRET=0`, `BOX64_DYNAREC_DIRTY=0`) so unmodified `amd64` Java tools, installers, and servers can launch cleanly.
+ACD includes full-symbol `box64-rt` support (fixing OpenJDK `libnio.so` `__xmknod`) and automatically applies a HotSpot JVM safety profile (`-XX:-TieredCompilation` to eliminate C1 `nmethod` entry-patching races while keeping C2 JIT active, plus conservative Box64 DynaRec settings; opt out with `ACD_NO_JVM_FIX=1`) so unmodified `amd64` Java tools, installers, and Paper/Minecraft servers boot and run reliably with zero Egg edits.
 
-However, **always prefer native `arm64` Java Yolks (such as `ghcr.io/pelican-eggs/yolks:java_25`) for production Minecraft/Java servers** rather than pinning an `amd64` digest:
-- Java bytecode is architecture-independent, so native `arm64` OpenJDK runs at 100% native speed.
-- Running an `amd64` HotSpot JVM under Box64 means double-JIT compilation (HotSpot C1/C2 generating self-modifying x86_64 machine code on top of Box64's ARM64 DynaRec), which is both much slower and subject to intermittent upstream Box64 DynaRec `SIGILL`/`SIGSEGV` races during heavy concurrent JIT compilation.
+Even though `amd64` Java containers work out of the box, **prefer native `arm64` Java Yolks (such as `ghcr.io/pelican-eggs/yolks:java_25`) for production Minecraft/Java servers** whenever available: Java bytecode is architecture-independent, so native `arm64` OpenJDK runs at 100% native speed without double-JIT overhead.
 
 ## When to Still Use Native `ghcr.io/pelican-eggs/yolks:box64`
 
