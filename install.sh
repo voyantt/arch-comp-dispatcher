@@ -320,13 +320,15 @@ if [[ "$INSTALL_DEPS" -eq 1 ]]; then
         if [[ "$HAVE_BOX64_STATIC" -eq 1 || "$BUILD_HOST_BOX64" -eq 1 ]]; then
             PKGS+=(cmake git python3)
         fi
-        # Prefer qemu-user (Ubuntu 25.04+/Debian 13+ provides static-pie) or qemu-user-static
-        if apt-cache show qemu-user-static >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get update -qq
+        # Prefer qemu-user-static when it has a real candidate (Ubuntu 22.04/24.04, Debian 12);
+        # otherwise use qemu-user (Ubuntu 25.04+/26.04, Debian 13+ provide static-pie binaries).
+        QEMU_STATIC_CAND="$(apt-cache policy qemu-user-static 2>/dev/null | awk '/Candidate:/ {print $2}')"
+        if [[ -n "$QEMU_STATIC_CAND" && "$QEMU_STATIC_CAND" != "(none)" ]]; then
             PKGS+=(qemu-user-static)
         else
             PKGS+=(qemu-user)
         fi
-        DEBIAN_FRONTEND=noninteractive apt-get update -qq
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${PKGS[@]}"
     else
         warn "--install-deps only supports apt-get; please ensure gcc, binutils, file, qemu-user(-static), cmake, and git are installed."
